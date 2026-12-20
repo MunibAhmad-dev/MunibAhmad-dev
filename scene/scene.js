@@ -1,76 +1,190 @@
 /**
- * A year of commits as a turning ring of blocks: 53 weeks round, 7 days deep, one block a day.
- * The taller and brighter the block, the more was done that day. The name stands in the middle.
- * render.mjs calls drawAt(0..1); 0 and 1 are the same picture, so the film loops without a jump.
+ * It looks like the contribution graph of this profile. Then the squares drop out of the page, one cube for
+ * every contribution, pile up at the foot of the picture, rise and build my head, and fly home again.
+ *
+ * Distances are in CSS pixels of the README (846 wide), y pointing up, the page being the plane z = 0.
+ * The camera is set so that anything lying in that plane is drawn exactly where a flat page would have it.
+ * render.mjs calls drawAt(seconds); the first and the last moment are the same picture.
  */
 import * as THREE from 'three'
-import { SVGLoader } from 'three/examples/jsm/loaders/SVGLoader.js'
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
+import RAPIER from 'rapier'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 
-const q = new URLSearchParams(location.search), W = +q.get('w') || 1280, H = +q.get('h') || 560
-const [days, name] = await Promise.all(['days.json', 'name.json'].map(f => fetch('/scene/' + f).then(r => r.json())))
+const q = new URLSearchParams(location.search), theme = q.get('theme') || 'dark', SCALE = +q.get('scale') || 1.5
+const W = 846, H = 660
+const LOOK = {
+  dark: { green: ['#151b23', '#033a16', '#196c2e', '#2ea043', '#56d364'], ink: '#f0f6fc', soft: '#9198a1', line: '#3d444d', shade: 0.5 },
+  light: { green: ['#eff2f5', '#aceebb', '#4ac26b', '#2da44e', '#116329'], ink: '#1f2328', soft: '#59636e', line: '#d1d9e0', shade: 0.17 },
+}[theme]
 
-const NIGHT = '#1d0a26', INNER = 5.5, STEP = 0.5
-const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true })
-renderer.setSize(W, H); renderer.setPixelRatio(1); document.body.append(renderer.domElement)
-renderer.toneMapping = THREE.NeutralToneMapping
+// ── When things happen, in seconds ──
+export const T = { drop: 1.3, wave: 2.1, rise: 5.1, built: 7.5, colour: 8.5, leave: 12.2, home: 14.4, end: 15.2 }
+
+const days = await (await fetch('/scene/days.json')).json()
+const total = days.reduce((s, d) => s + d.count, 0)
+let seed = 20; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+const clamp = v => Math.min(1, Math.max(0, v)), smooth = t => t * t * (3 - 2 * t), ease = t => (t < .5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2)
+const C = c => new THREE.Color(c), GREEN = LOOK.green.map(C)
+
+// ── The graph, laid out like GitHub's ──
+const PITCH = 14.6, CELL = 11.4, LEFT = 52, TOP = 78
+const cellOf = i => { const k = i + days[0].weekday; return [LEFT + Math.floor(k / 7) * PITCH + CELL / 2, H - (TOP + (k % 7) * PITCH + CELL / 2)] }
+
+await document.fonts.load('16px "Noto Sans"')
+const flat = document.createElement('canvas'); flat.width = W * SCALE; flat.height = H * SCALE
+{
+  const c = flat.getContext('2d'); c.scale(SCALE, SCALE)
+  const text = (s, x, y, size, color, align = 'left') => { c.font = `${size}px "Noto Sans"`; c.fillStyle = color; c.textAlign = align; c.fillText(s, x, y) }
+  text(`${total.toLocaleString('en-US')} contributions in the last year`, 0, 20, 16, LOOK.ink)
+  c.strokeStyle = LOOK.line; c.lineWidth = 1; c.beginPath(); c.roundRect(.5, 36.5, W - 1, 184, 6); c.stroke()
+  let last = -9
+  days.forEach((d, i) => {
+    const [x, y] = cellOf(i), col = Math.floor((i + days[0].weekday) / 7)
+    c.fillStyle = LOOK.green[0]; c.beginPath(); c.roundRect(x - CELL / 2, H - y - CELL / 2, CELL, CELL, 2.2); c.fill()
+    if (+d.date.slice(8) <= 7 && d.weekday === 0 && col - last > 2 && col < 52) { last = col; text(new Date(d.date + 'T00:00Z').toLocaleString('en-US', { month: 'short', timeZone: 'UTC' }), x - CELL / 2, 66, 12, LOOK.ink) }
+  })
+  ;[[1, 'Mon'], [3, 'Wed'], [5, 'Fri']].forEach(([r, s]) => text(s, 16, TOP + r * PITCH + 9.5, 12, LOOK.ink))
+  text('Less', 688, 206, 12, LOOK.soft); text('More', 800, 206, 12, LOOK.soft)
+  LOOK.green.forEach((g, i) => { c.fillStyle = g; c.beginPath(); c.roundRect(719 + i * PITCH, 196, CELL, CELL, 2.2); c.fill() })
+}
+
+// ── Stage ──
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true })
+renderer.setPixelRatio(SCALE); renderer.setSize(W, H); document.body.append(renderer.domElement)
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap
+const page = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0); renderer.clippingPlanes = [page] // nothing shows behind the page
+const scene = new THREE.Scene(), FOV = 24, far = H / 2 / Math.tan(FOV * Math.PI / 360)
+const camera = new THREE.PerspectiveCamera(FOV, W / H, 200, far + 50); camera.position.set(W / 2, H / 2, far); camera.lookAt(W / 2, H / 2, 0)
+const key = new THREE.DirectionalLight('#ffffff', 2.5); key.position.set(W / 2 - 380, H / 2 + 520, 760); key.target.position.set(W / 2, H / 2 - 40, 60); key.castShadow = true
+key.shadow.mapSize.set(4096, 4096); key.shadow.radius = 3; key.shadow.normalBias = 1.2; key.shadow.bias = -0.0004
+Object.assign(key.shadow.camera, { left: -560, right: 560, top: 480, bottom: -480, near: 100, far: 1800 })
+const side = new THREE.DirectionalLight('#bcd4ff', 0.9); side.position.set(W + 500, 300, 260); side.target.position.set(W / 2, H / 2, 100)
+scene.add(key, key.target, side, side.target, new THREE.HemisphereLight('#ffffff', '#5a6472', 1.15))
+const sheet = new THREE.PlaneGeometry(W, H); sheet.translate(W / 2, H / 2, 0)
+const print = new THREE.CanvasTexture(flat); print.colorSpace = THREE.SRGBColorSpace; print.generateMipmaps = false; print.minFilter = THREE.LinearFilter
+const printed = new THREE.Mesh(sheet, new THREE.MeshBasicMaterial({ map: print, transparent: true, depthWrite: false })); printed.position.z = 0.01; printed.renderOrder = -2
+const shade = new THREE.Mesh(sheet, new THREE.ShadowMaterial({ opacity: LOOK.shade, depthWrite: false })); shade.position.z = 0.02; shade.receiveShadow = true; shade.renderOrder = -1
+scene.add(printed, shade)
 
-const scene = new THREE.Scene(); scene.background = new THREE.Color(NIGHT); scene.fog = new THREE.Fog(NIGHT, 21, 40)
-const room = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.05)
-scene.environment = room.texture; scene.environmentIntensity = 0.32
-const camera = new THREE.PerspectiveCamera(30, W / H, 1, 60)
-camera.position.set(0, 7.5, 18.4); camera.lookAt(0, 0.95, 0)
+/** Cubes that can also be flat print: `lit` 0 shows the plain colour, 1 the lit and shaded one. */
+function cubes(n, radius, segments) {
+  const geo = new RoundedBoxGeometry(1, 1, 1, segments, radius), lit = new THREE.InstancedBufferAttribute(new Float32Array(n), 1); geo.setAttribute('lit', lit)
+  const mat = new THREE.MeshStandardMaterial({ roughness: 0.55 })
+  mat.onBeforeCompile = s => {
+    s.vertexShader = 'attribute float lit; varying float vLit;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvLit = lit;')
+    s.fragmentShader = 'varying float vLit;\n' + s.fragmentShader.replace('#include <opaque_fragment>', 'outgoingLight = mix(diffuseColor.rgb, outgoingLight, vLit);\n#include <opaque_fragment>')
+  }
+  const m = new THREE.InstancedMesh(geo, mat, n); m.castShadow = m.receiveShadow = true; m.frustumCulled = false
+  m.setColorAt(0, C('#fff')); scene.add(m)
+  return { m, lit }
+}
 
-const key = new THREE.DirectionalLight('#fff0dc', 3.1); key.position.set(-7, 11, 8); key.castShadow = true
-key.shadow.mapSize.set(4096, 4096); key.shadow.radius = 4; key.shadow.normalBias = 0.03; key.shadow.bias = -0.0003
-Object.assign(key.shadow.camera, { left: -11, right: 11, top: 11, bottom: -11, near: 1, far: 34 })
-const rim = new THREE.DirectionalLight('#c63bd0', 1.5); rim.position.set(8, 4, -9)
-scene.add(key, rim)
+// ── One body for every contribution, let go week by week ──
+const list = []
+days.forEach((d, i) => { const [x, y] = cellOf(i), col = Math.floor((i + days[0].weekday) / 7); for (let j = 0; j < d.count; j++) list.push({ day: i, left: d.count - j, x, y, at: T.drop + col / 53 * T.wave + rnd() * 0.12 + Math.min(j, 20) * 0.035 + Math.max(0, j - 20) * 0.004 }) })
+const BIG = 13.5, STEPS = 60, U = 0.1 // physics in tens of pixels
+await RAPIER.init()
+const world = new RAPIER.World({ x: 0, y: -105, z: 0 }); world.timestep = 1 / STEPS
+const wall = (x, y, z, w, h, d, bounce = 0.25) => world.createCollider(RAPIER.ColliderDesc.cuboid(w * U / 2, h * U / 2, d * U / 2).setTranslation(x * U, y * U, z * U).setRestitution(bounce).setFriction(0.7))
+wall(W / 2, -50, 0, W * 2, 100, 600); wall(W / 2, H / 2, -50, W * 2, H * 3, 100, 0); wall(W / 2, H / 2, 64 + 50, W * 2, H * 3, 100, 0); wall(-50, H / 2, 0, 100, H * 3, 600); wall(W + 50, H / 2, 0, 100, H * 3, 600)
+const track = list.map(() => [])   // pose of each body at every step from its release to T.rise + 1
+const until = Math.ceil((T.rise + 1.6) * STEPS)
+for (let s = 0; s <= until; s++) {
+  const t = s / STEPS
+  list.forEach((b, i) => {
+    if (!b.body && t >= b.at) {
+      b.step = s
+      b.body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(b.x * U, b.y * U, (BIG / 2 + 1) * U).setLinvel((rnd() - .5) * 5, 2 + rnd() * 4, 7 + rnd() * 13).setAngvel({ x: -rnd() * 9, y: (rnd() - .5) * 7, z: (rnd() - .5) * 7 }))
+      world.createCollider(RAPIER.ColliderDesc.cuboid(BIG * U / 2, BIG * U / 2, BIG * U / 2).setRestitution(0.28).setFriction(0.6), b.body)
+    }
+    if (b.body) { const p = b.body.translation(), r = b.body.rotation(); track[i].push([p.x / U, p.y / U, p.z / U, r.x, r.y, r.z, r.w]) }
+  })
+  world.step()
+}
+const poseAt = (i, t, p, r) => { const a = track[i], f = Math.min(a.length - 1, Math.max(0, t * STEPS - list[i].step)), k = a[Math.round(f)]; p.set(k[0], k[1], k[2]); r.set(k[3], k[4], k[5], k[6]) }
 
-const ground = new THREE.Mesh(new THREE.CircleGeometry(40, 64), new THREE.MeshStandardMaterial({ color: '#2b1038', roughness: 0.72, metalness: 0.1 }))
-ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground)
-
-// ── The year ──
-const RAMP = ['#3a1a4b', '#7d1773', '#c4154f', '#f0592b', '#ffd21f'].map(c => new THREE.Color(c))
-const counts = days.map(d => d.count).filter(Boolean).sort((a, b) => a - b)
-const full = counts[Math.floor(counts.length * 0.94)] || 1      // one wild day should not flatten the rest
-const ring = new THREE.Group(); scene.add(ring)
-const weeks = Math.ceil((days.length + days[0].weekday) / 7) + 1 // one empty week marks where the year starts
-const block = new RoundedBoxGeometry(1, 1, 1, 3, 0.09); block.translate(0, 0.5, 0)
-const year = new THREE.InstancedMesh(block, new THREE.MeshStandardMaterial({ roughness: 0.34, metalness: 0.05 }), days.length)
-const hot = new THREE.InstancedMesh(block, new THREE.MeshStandardMaterial({ roughness: 0.3, emissive: '#ffb300', emissiveIntensity: 0.42 }), days.length)
-const at = new THREE.Object3D(), tint = new THREE.Color(); let a = 0, b = 0
-days.forEach((d, i) => {
-  const week = Math.floor((i + days[0].weekday) / 7), angle = week / weeks * Math.PI * 2, r = INNER + d.weekday * STEP
-  const k = d.count ? 0.2 + 0.8 * Math.min(1, d.count / full) ** 0.75 : 0, over = Math.min(1, Math.max(0, d.count / full - 1) / 4)
-  at.position.set(Math.sin(angle) * r, 0, Math.cos(angle) * r); at.rotation.y = angle
-  at.scale.set(Math.PI * 2 * r / weeks * 0.86, 0.1 + k * 1.5 + over * 0.7, STEP * 0.86); at.updateMatrix()
-  const t = k * (RAMP.length - 1), n = Math.min(RAMP.length - 2, Math.floor(t)); tint.copy(RAMP[n]).lerp(RAMP[n + 1], t - n)
-  const to = k > 0.9 ? hot : year, at2 = k > 0.9 ? b++ : a++; to.setMatrixAt(at2, at.matrix); to.setColorAt(at2, tint)
+// ── My head, as a shell of small cubes: every contribution breaks into eight ──
+const SMALL = list.length * 8, img = new Image(); img.src = '/scene/portrait.webp'; await img.decode()
+const PW = 400, PH = 492, ic = document.createElement('canvas'); ic.width = 2000; ic.height = PH
+const ictx = ic.getContext('2d', { willReadFrequently: true }); ictx.drawImage(img, 0, 0); const px = ictx.getImageData(0, 0, 2000, PH).data
+const peek = (panel, x, y, ch = 0) => px[((Math.min(PH - 1, Math.max(0, y | 0)) * 2000) + panel * PW + Math.min(PW - 1, Math.max(0, x | 0))) * 4 + ch]
+const CUT = 372, ZOOM = (H - 46) / CUT, DEEP = 300 // the picture is cut at the chest, which stands on the foot of the page
+const inside = (x, y) => x >= 0 && x < PW && y >= 0 && y < CUT && peek(2, x, y, 2) + peek(2, x, y, 0) > 150
+const front = (x, y) => (peek(1, x, y) / 255 - 0.5) * DEEP * 2
+function shell(s) {
+  const out = [], nx = Math.floor(PW / s), ny = Math.floor(CUT / s), z = [], ok = (i, j) => i >= 0 && j >= 0 && i < nx && j < ny && z[j * nx + i] !== null
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const x = (i + .5) * s, y = (j + .5) * s; z.push(inside(x, y) ? front(x, y) : null) }
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    if (!ok(i, j)) continue
+    const here = z[j * nx + i]; let low = here, edge = false
+    for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) ok(i + a, j + b) ? low = Math.min(low, z[(j + b) * nx + i + a]) : edge = edge || j + b < ny
+    if (edge) low = Math.min(low, here - s * 4)
+    for (let d = here; d >= low - 0.01 && here - d < 90; d -= s) out.push([(i + .5) * s, (j + .5) * s, d])
+  }
+  return out
+}
+let lo = 2, hi = 9; for (let k = 0; k < 18; k++) { const mid = (lo + hi) / 2; shell(mid).length > SMALL ? lo = mid : hi = mid }
+const size = hi, head = shell(size), HX = W / 2, HZ = 150
+while (head.length < SMALL) { const a = head[Math.floor(rnd() * head.length)]; head.push([a[0], a[1], a[2] - size]) } // spare ones stand behind
+// hand out places so that cubes from the left of the pile mostly build the left of the head
+const order = list.map((b, i) => [i, track[i][track[i].length - 1][0]]).sort((a, b) => a[1] - b[1]).flatMap(([i]) => [0, 1, 2, 3, 4, 5, 6, 7].map(k => i * 8 + k))
+head.sort((a, b) => a[0] + a[1] * .12 - b[0] - b[1] * .12)
+const spot = new Array(SMALL)
+order.forEach((id, n) => {
+  const [x, y, z] = head[n], rgb = [0, 1, 2].map(c => peek(0, x, y, c)), bright = (rgb[0] * .3 + rgb[1] * .59 + rgb[2] * .11) / 255
+  const level = Math.min(4, Math.max(0, Math.round(bright * 5.4 - 0.15)))
+  spot[id] = { x: (x - 0.504 * PW) * ZOOM, y: (CUT - y) * ZOOM, z: z * ZOOM * 0.46, row: y / CUT, real: new THREE.Color().setRGB(...rgb.map(v => v / 255), THREE.SRGBColorSpace), green: theme === 'dark' ? GREEN[Math.max(1, level)] : GREEN[4 - Math.min(3, level)], go: rnd(), back: rnd(), spin: (rnd() - .5) * 9 }
 })
-year.count = a; hot.count = b
-for (const m of [year, hot]) { m.castShadow = m.receiveShadow = true; m.frustumCulled = false; ring.add(m) }
 
-// ── The name ──
-const words = new THREE.Group(), face = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.36 }), side = new THREE.MeshStandardMaterial({ color: '#ffd21f', roughness: 0.45 })
-const WIDE = 9.2, GAP = 0.34
-let base = 0 // both words are set to the same width, the second one at the bottom
-for (const line of [...name.lines].reverse()) {
-const scale = WIDE / line.width
-for (const d of line.letters) for (const path of new SVGLoader().parse(`<svg xmlns="http://www.w3.org/2000/svg"><path d="${d}"/></svg>`).paths) {
-  const geo = new THREE.ExtrudeGeometry(SVGLoader.createShapes(path), { depth: 0.5 / scale, bevelEnabled: true, bevelSize: 0.018 / scale, bevelThickness: 0.018 / scale, bevelSegments: 2, curveSegments: 10 })
-  geo.scale(scale, -scale, scale); geo.translate(-WIDE / 2, base, 0) // svg points down; the flip also turns the faces round, so turn them back
-  const ix = geo.index, p = geo.attributes.position
-  if (ix) for (let i = 0; i < ix.count; i += 3) { const x = ix.getX(i); ix.setX(i, ix.getX(i + 2)); ix.setX(i + 2, x) }
-  else for (let i = 0; i < p.count; i += 3) for (const at of Object.values(geo.attributes)) for (let c = 0; c < at.itemSize; c++) { const x = at.getComponent(i, c); at.setComponent(i, c, at.getComponent(i + 2, c)); at.setComponent(i + 2, c, x) }
-  geo.computeVertexNormals()
-  const m = new THREE.Mesh(geo, [face, side]); m.castShadow = m.receiveShadow = true; words.add(m)
-}
-base += name.ascent * scale + GAP
-}
-words.position.set(0, 1.35, -0.8); words.rotation.x = -0.1; scene.add(words)
+const whole = cubes(list.length, 0.19, 3), bits = cubes(SMALL, 0.12, 1)
+const M = new THREE.Matrix4(), P = new THREE.Vector3(), R = new THREE.Quaternion(), S = new THREE.Vector3(), A = new THREE.Vector3(), B = new THREE.Vector3(), O = new THREE.Vector3(), E = new THREE.Euler(), R2 = new THREE.Quaternion(), ONE = new THREE.Quaternion(), K = new THREE.Color(), ZERO = new THREE.Matrix4().makeScale(0, 0, 0)
+const put = (set, i, p, r, s, color, lit) => { set.m.setMatrixAt(i, M.compose(p, r, S.setScalar(s))); set.m.setColorAt(i, color); set.lit.array[i] = lit }
+const hide = (set, i) => { set.m.setMatrixAt(i, ZERO); set.lit.array[i] = 0 }
+const levelOf = (b, left) => { const d = days[b.day]; return Math.max(1, Math.ceil(d.level * left / d.count)) }
 
-window.drawAt = t => { ring.rotation.y = -(t + 0.6) * Math.PI * 2; renderer.render(scene, camera) }
+const RISE = 1.5, BACK = 1.35
+window.drawAt = t => {
+  const apart = t > T.rise && t < T.home
+  // which cube lies on top in each day's square, and which are out
+  list.forEach((b, i) => {
+    const colour = GREEN[levelOf(b, b.left)]
+    if (apart) { hide(whole, i); return }
+    const first = i === 0 || list[i - 1].day !== b.day
+    if (t >= T.home) { first ? put(whole, i, P.set(b.x, b.y, CELL / -2 + 0.3), ONE, CELL, colour, 0) : hide(whole, i); return }
+    if (t < b.at) { (first || t >= list[i - 1].at) ? put(whole, i, P.set(b.x, b.y, CELL / -2 + 0.3), ONE, CELL, colour, 0) : hide(whole, i); return }
+    const out = smooth(clamp((t - b.at) / 0.16)); poseAt(i, t, P, R)
+    P.lerp(A.set(b.x, b.y, CELL / -2 + 0.3), 1 - out); R.slerp(ONE, 1 - out)
+    put(whole, i, P, R, CELL + (BIG - CELL) * out, colour, out)
+  })
+  bits.m.visible = apart
+  if (apart) {
+    const hold = clamp((t - T.built) / (T.leave - T.built)), turn = Math.sin(hold * Math.PI * 2) * 0.56 * smooth(clamp(Math.min(hold, 1 - hold) * 6)), breath = Math.sin(hold * Math.PI) * 0.03
+    const cs = Math.cos(turn), sn = Math.sin(turn), wash = (t - T.colour) / 0.95
+    for (let id = 0; id < SMALL; id++) {
+      const i = id >> 3, k = id & 7, b = list[i], s = spot[id]
+      O.set((k & 1) - .5, ((k >> 1) & 1) - .5, ((k >> 2) & 1) - .5)
+      B.set(HX + s.x * cs + s.z * sn, s.y, HZ + s.z * cs - s.x * sn); R2.setFromEuler(E.set(breath, turn, 0))
+      const small = size * ZOOM * 0.965, from = GREEN[levelOf(b, b.left)]
+      const tone = K.copy(s.green).lerp(s.real, smooth(clamp(wash * 1.5 - s.row * .8)) * (1 - smooth(clamp((t - T.leave + .5) / .6))))
+      if (t < T.leave) {
+        const e = ease(clamp((t - T.rise - s.go * .35 - (1 - s.row) * .55) / RISE))
+        poseAt(i, Math.min(t, T.rise + .02), A, R); A.add(O.multiplyScalar(BIG / 2).applyQuaternion(R))
+        const lift = Math.sin(e * Math.PI), swirl = (1 - e) * 2.1 * lift
+        P.lerpVectors(A, B, e); const dx = P.x - HX, dz = P.z - HZ; P.x = HX + dx * Math.cos(swirl) + dz * Math.sin(swirl); P.z = Math.max(8, HZ + dz * Math.cos(swirl) - dx * Math.sin(swirl) + lift * 60)
+        R.slerp(R2, e); if (lift > .01) R.multiply(new THREE.Quaternion().setFromEuler(E.set(lift * s.spin * .4, lift * s.spin * .3, 0)))
+        put(bits, id, P, R, BIG / 2 + (small - BIG / 2) * e, new THREE.Color().copy(from).lerp(tone, smooth(e)), 1)
+      } else {
+        const e = ease(clamp((t - T.leave - s.back * .3 - s.row * .4) / BACK)), lift = Math.sin(e * Math.PI)
+        A.set(b.x, b.y, 0).add(O.multiplyScalar(CELL / 2)); A.z = k & 4 ? CELL / -4 + .3 : -CELL
+        P.lerpVectors(B, A, e); P.z += lift * (70 + s.go * 90); P.x += lift * s.spin * 8; P.y += lift * s.spin * 5
+        R.copy(R2).slerp(ONE, e); if (lift > .01) R.multiply(new THREE.Quaternion().setFromEuler(E.set(lift * s.spin * .5, lift * s.spin * .4, 0)))
+        put(bits, id, P, R, small + (CELL / 2 - small) * e, new THREE.Color().copy(tone).lerp(GREEN[days[b.day].level], smooth(clamp(e * 1.4))), 1 - smooth(clamp(e * 6 - 5)))
+      }
+    }
+  }
+  for (const set of [whole, bits]) { set.m.instanceMatrix.needsUpdate = set.m.instanceColor.needsUpdate = set.lit.needsUpdate = true }
+  renderer.render(scene, camera)
+}
+window.film = { seconds: T.end, width: W * SCALE, height: H * SCALE }
+console.log('contributions', total, 'small cubes', SMALL, 'cube', (size * ZOOM).toFixed(2) + 'px', 'shell', shell(size).length)
 drawAt(+q.get('t') || 0); window.ready = true
