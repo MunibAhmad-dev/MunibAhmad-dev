@@ -2,7 +2,7 @@
   <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="still-dark.avif">
   <source media="(prefers-reduced-motion: reduce)" srcset="still-light.avif">
   <source media="(prefers-color-scheme: dark)" srcset="me-dark.avif">
-  <img src="me-light.avif" width="100%" alt="My contribution graph falls out of the page as green cubes, piles up and spells my name, Munib Ahmad. The same cubes then build a 3D portrait of me and fly back into the graph.">
+  <img src="me-light.avif" width="100%" alt="My contribution graph falls out of the page as green cubes, piles up and spells my name, Munib Ahmad VFX. The same cubes then build a 3D portrait of me and fly back into the graph.">
 </picture>
 
 **That is my real contribution graph.** One cube falls for each contribution I made in the last year, and together they write my name and build my face. It is simulated in Three.js and filmed again each night, so it changes as I work. [See how it works](scene/scene.js).

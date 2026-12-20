@@ -138,10 +138,10 @@ order.forEach((id, n) => {
 
 // ── My name, three cubes deep, in the space under the graph ──
 const NAME = { width: 735, gap: 30, y: 214, z: 70, layers: 3 }, nameScale = NAME.width / Math.max(...name.lines.map(l => l.width)), capital = name.cap * nameScale
-const letters = document.createElement('canvas'); letters.width = NAME.width; letters.height = Math.ceil(capital * 2 + NAME.gap)
+const letters = document.createElement('canvas'); letters.width = NAME.width; letters.height = Math.ceil(capital * name.lines.length + NAME.gap * (name.lines.length - 1) + capital * (name.ascent / name.cap - 1))
 const lctx = letters.getContext('2d', { willReadFrequently: true })
 name.lines.forEach((l, i) => {
-  lctx.setTransform(nameScale, 0, 0, nameScale, (NAME.width - l.width * nameScale) / 2, capital + i * (capital + NAME.gap))
+  lctx.setTransform(nameScale, 0, 0, nameScale, (NAME.width - l.width * nameScale) / 2, capital * name.ascent / name.cap + i * (capital + NAME.gap))
   for (const d of l.letters) lctx.fill(new Path2D(d))
 })
 const inked = lctx.getImageData(0, 0, letters.width, letters.height).data
