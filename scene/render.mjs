@@ -11,7 +11,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const LOGIN = 'MunibAhmad-dev', SCALE = 1.4, FPS = 20, STILL = 10.0
+const LOGIN = 'MunibAhmad-dev', SCALE = 1.4, FPS = 20, STILL = 14.9
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), themes = process.argv[2] ? [process.argv[2]] : ['dark', 'light']
 
 if (process.env.GITHUB_TOKEN) {

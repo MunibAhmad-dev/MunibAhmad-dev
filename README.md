@@ -2,10 +2,10 @@
   <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="still-dark.avif">
   <source media="(prefers-reduced-motion: reduce)" srcset="still-light.avif">
   <source media="(prefers-color-scheme: dark)" srcset="me-dark.avif">
-  <img src="me-light.avif" width="100%" alt="My contribution graph falls out of the page as green cubes, piles up, and builds a 3D portrait of me, Munib Ahmad. Then every cube flies back into the graph.">
+  <img src="me-light.avif" width="100%" alt="My contribution graph falls out of the page as green cubes, piles up and spells my name, Munib Ahmad. The same cubes then build a 3D portrait of me and fly back into the graph.">
 </picture>
 
-**That is my real contribution graph.** One cube falls for each contribution I made in the last year, and together they build me. It is simulated in Three.js and filmed again each night, so it changes as I work. [See how it works](scene/scene.js).
+**That is my real contribution graph.** One cube falls for each contribution I made in the last year, and together they write my name and build my face. It is simulated in Three.js and filmed again each night, so it changes as I work. [See how it works](scene/scene.js).
 
 I'm Munib, a full-stack engineer and security researcher in Pakistan. I build complete products on my own, from the database to the screen in someone's hand.
 
