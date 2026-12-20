@@ -1,6 +1,6 @@
 /**
  * It looks like the contribution graph of this profile. Then the squares drop out of the page, one cube for
- * every contribution, pile up at the foot of the picture, rise and build my head, and fly home again.
+ * every contribution, pile up at the foot of the picture, rise and spell my name, then build my head, and fly home.
  *
  * Distances are in CSS pixels of the README (846 wide), y pointing up, the page being the plane z = 0.
  * The camera is set so that anything lying in that plane is drawn exactly where a flat page would have it.
@@ -18,9 +18,9 @@ const LOOK = {
 }[theme]
 
 // ── When things happen, in seconds ──
-export const T = { drop: 1.3, wave: 2.1, rise: 5.1, built: 7.5, colour: 8.5, leave: 12.2, home: 14.4, end: 15.2 }
+export const T = { drop: 1.3, wave: 2.1, rise: 5.1, written: 7.4, morph: 10.2, built: 12, leave: 15.9, home: 18.1, end: 18.9 }
 
-const days = await (await fetch('/scene/days.json')).json()
+const [days, name] = await Promise.all(['days.json', 'name.json'].map(async f => (await fetch('/scene/' + f)).json()))
 const total = days.reduce((s, d) => s + d.count, 0)
 let seed = 20; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
 const clamp = v => Math.min(1, Math.max(0, v)), smooth = t => t * t * (3 - 2 * t), ease = t => (t < .5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2)
@@ -132,17 +132,40 @@ head.sort((a, b) => a[0] + a[1] * .12 - b[0] - b[1] * .12)
 const spot = new Array(SMALL)
 order.forEach((id, n) => {
   const [x, y, z] = head[n], rgb = [0, 1, 2].map(c => peek(0, x, y, c)), bright = (rgb[0] * .3 + rgb[1] * .59 + rgb[2] * .11) / 255
-  const level = Math.min(4, Math.max(0, Math.round(bright * 5.4 - 0.15)))
-  spot[id] = { x: (x - 0.504 * PW) * ZOOM, y: (CUT - y) * ZOOM, z: z * ZOOM * 0.46, row: y / CUT, real: new THREE.Color().setRGB(...rgb.map(v => v / 255), THREE.SRGBColorSpace), green: theme === 'dark' ? GREEN[Math.max(1, level)] : GREEN[4 - Math.min(3, level)], go: rnd(), back: rnd(), spin: (rnd() - .5) * 9 }
+  const tone = Math.min(1, Math.max(0, (bright - .1) / .66)) * 3, level = Math.min(2, Math.floor(tone)), [a, b] = theme === 'dark' ? [1 + level, 2 + level] : [4 - level, 3 - level]
+  spot[id] = { x: (x - 0.504 * PW) * ZOOM, y: (CUT - y) * ZOOM, z: z * ZOOM * 0.46, row: y / CUT, green: GREEN[a].clone().lerp(GREEN[b], tone - level), go: rnd(), back: rnd(), spin: (rnd() - .5) * 9 }
+})
+
+// ── My name, three cubes deep, in the space under the graph ──
+const NAME = { width: 735, gap: 30, y: 214, z: 70, layers: 3 }, nameScale = NAME.width / Math.max(...name.lines.map(l => l.width)), capital = name.cap * nameScale
+const letters = document.createElement('canvas'); letters.width = NAME.width; letters.height = Math.ceil(capital * 2 + NAME.gap)
+const lctx = letters.getContext('2d', { willReadFrequently: true })
+name.lines.forEach((l, i) => {
+  lctx.setTransform(nameScale, 0, 0, nameScale, (NAME.width - l.width * nameScale) / 2, capital + i * (capital + NAME.gap))
+  for (const d of l.letters) lctx.fill(new Path2D(d))
+})
+const inked = lctx.getImageData(0, 0, letters.width, letters.height).data
+function written(s) {
+  const out = []
+  for (let y = s / 2; y < letters.height; y += s) for (let x = s / 2; x < letters.width; x += s) if (inked[((y | 0) * letters.width + (x | 0)) * 4 + 3] > 127) for (let d = 0; d < NAME.layers; d++) out.push([x - letters.width / 2, letters.height / 2 - y, (1 - d) * s])
+  return out
+}
+lo = 2; hi = 12; for (let k = 0; k < 18; k++) { const mid = (lo + hi) / 2; written(mid).length > SMALL ? lo = mid : hi = mid }
+const nameSize = hi, sign = written(nameSize)
+while (sign.length < SMALL) { const a = sign[Math.floor(rnd() * sign.length)]; sign.push([a[0], a[1], 0]) } // spare ones hide inside
+sign.sort((a, b) => a[0] + a[1] * .2 - b[0] - b[1] * .2)
+spot.map((s, id) => id).sort((a, b) => spot[a].x + spot[a].y * .2 - spot[b].x - spot[b].y * .2).forEach((id, n) => {
+  const [nx, ny, nz] = sign[n]
+  Object.assign(spot[id], { nx, ny, nz, up: ny / letters.height + .5, ink: GREEN[theme === 'dark' ? 4 : 3].clone().lerp(GREEN[theme === 'dark' ? 3 : 4], rnd() * .55) })
 })
 
 const whole = cubes(list.length, 0.19, 3), bits = cubes(SMALL, 0.12, 1)
-const M = new THREE.Matrix4(), P = new THREE.Vector3(), R = new THREE.Quaternion(), S = new THREE.Vector3(), A = new THREE.Vector3(), B = new THREE.Vector3(), O = new THREE.Vector3(), E = new THREE.Euler(), R2 = new THREE.Quaternion(), ONE = new THREE.Quaternion(), K = new THREE.Color(), ZERO = new THREE.Matrix4().makeScale(0, 0, 0)
+const M = new THREE.Matrix4(), P = new THREE.Vector3(), R = new THREE.Quaternion(), S = new THREE.Vector3(), A = new THREE.Vector3(), O = new THREE.Vector3(), E = new THREE.Euler(), ONE = new THREE.Quaternion(), K = new THREE.Color(), ZERO = new THREE.Matrix4().makeScale(0, 0, 0)
 const put = (set, i, p, r, s, color, lit) => { set.m.setMatrixAt(i, M.compose(p, r, S.setScalar(s))); set.m.setColorAt(i, color); set.lit.array[i] = lit }
 const hide = (set, i) => { set.m.setMatrixAt(i, ZERO); set.lit.array[i] = 0 }
 const levelOf = (b, left) => { const d = days[b.day]; return Math.max(1, Math.ceil(d.level * left / d.count)) }
 
-const RISE = 1.5, BACK = 1.35
+const RISE = 1.5, MORPH = 1.2, BACK = 1.35, headTurn = new THREE.Quaternion(), signTurn = new THREE.Quaternion(), Q = new THREE.Quaternion(), onHead = new THREE.Vector3(), onSign = new THREE.Vector3()
 window.drawAt = t => {
   const apart = t > T.rise && t < T.home
   // which cube lies on top in each day's square, and which are out
@@ -159,26 +182,32 @@ window.drawAt = t => {
   bits.m.visible = apart
   if (apart) {
     const hold = clamp((t - T.built) / (T.leave - T.built)), turn = Math.sin(hold * Math.PI * 2) * 0.56 * smooth(clamp(Math.min(hold, 1 - hold) * 6)), breath = Math.sin(hold * Math.PI) * 0.03
-    const cs = Math.cos(turn), sn = Math.sin(turn), wash = (t - T.colour) / 0.95
+    const shown = clamp((t - T.written + .3) / (T.morph - T.written + .3)), sway = Math.sin(shown * Math.PI * 2) * 0.2
+    const cs = Math.cos(turn), sn = Math.sin(turn), cw = Math.cos(sway), sw = Math.sin(sway)
+    const headSize = size * ZOOM * 0.965, signSize = nameSize * 0.95
+    headTurn.setFromEuler(E.set(breath, turn, 0)); signTurn.setFromEuler(E.set(0, sway, 0))
     for (let id = 0; id < SMALL; id++) {
       const i = id >> 3, k = id & 7, b = list[i], s = spot[id]
       O.set((k & 1) - .5, ((k >> 1) & 1) - .5, ((k >> 2) & 1) - .5)
-      B.set(HX + s.x * cs + s.z * sn, s.y, HZ + s.z * cs - s.x * sn); R2.setFromEuler(E.set(breath, turn, 0))
-      const small = size * ZOOM * 0.965, from = GREEN[levelOf(b, b.left)]
-      const tone = K.copy(s.green).lerp(s.real, smooth(clamp(wash * 1.5 - s.row * .8)) * (1 - smooth(clamp((t - T.leave + .5) / .6))))
-      if (t < T.leave) {
-        const e = ease(clamp((t - T.rise - s.go * .35 - (1 - s.row) * .55) / RISE))
+      onHead.set(HX + s.x * cs + s.z * sn, s.y, HZ + s.z * cs - s.x * sn)
+      onSign.set(HX + s.nx * cw + s.nz * sw, NAME.y + s.ny, NAME.z + s.nz * cw - s.nx * sw)
+      if (t < T.morph) {        // from the pile to the name
+        const e = ease(clamp((t - T.rise - s.go * .35 - s.up * .45) / RISE)), lift = Math.sin(e * Math.PI), swirl = (1 - e) * 2.1 * lift
         poseAt(i, Math.min(t, T.rise + .02), A, R); A.add(O.multiplyScalar(BIG / 2).applyQuaternion(R))
-        const lift = Math.sin(e * Math.PI), swirl = (1 - e) * 2.1 * lift
-        P.lerpVectors(A, B, e); const dx = P.x - HX, dz = P.z - HZ; P.x = HX + dx * Math.cos(swirl) + dz * Math.sin(swirl); P.z = Math.max(8, HZ + dz * Math.cos(swirl) - dx * Math.sin(swirl) + lift * 60)
-        R.slerp(R2, e); if (lift > .01) R.multiply(new THREE.Quaternion().setFromEuler(E.set(lift * s.spin * .4, lift * s.spin * .3, 0)))
-        put(bits, id, P, R, BIG / 2 + (small - BIG / 2) * e, new THREE.Color().copy(from).lerp(tone, smooth(e)), 1)
-      } else {
-        const e = ease(clamp((t - T.leave - s.back * .3 - s.row * .4) / BACK)), lift = Math.sin(e * Math.PI)
+        P.lerpVectors(A, onSign, e); const dx = P.x - HX, dz = P.z - HZ; P.x = HX + dx * Math.cos(swirl) + dz * Math.sin(swirl); P.y += lift * (60 + s.go * 170); P.z = Math.max(8, HZ + dz * Math.cos(swirl) - dx * Math.sin(swirl) + lift * 60)
+        R.slerp(signTurn, e); if (lift > .01) R.multiply(Q.setFromEuler(E.set(lift * s.spin * .4, lift * s.spin * .3, 0)))
+        put(bits, id, P, R, BIG / 2 + (signSize - BIG / 2) * e, K.copy(GREEN[levelOf(b, b.left)]).lerp(s.ink, smooth(e)), 1)
+      } else if (t < T.leave) { // from the name to the head, shoulders first
+        const e = ease(clamp((t - T.morph - s.go * .25 - (1 - s.row) * .35) / MORPH)), lift = Math.sin(e * Math.PI)
+        P.lerpVectors(onSign, onHead, e); P.z = Math.max(8, P.z + lift * (30 + s.go * 70))
+        R.copy(signTurn).slerp(headTurn, e); if (lift > .01) R.multiply(Q.setFromEuler(E.set(lift * s.spin * .4, lift * s.spin * .4, 0)))
+        put(bits, id, P, R, signSize + (headSize - signSize) * e, K.copy(s.ink).lerp(s.green, smooth(e)), 1)
+      } else {                  // from the head to the graph
+        const e = ease(clamp((t - T.leave - s.back * .4 - s.row * .4) / BACK)), lift = Math.sin(e * Math.PI)
         A.set(b.x, b.y, 0).add(O.multiplyScalar(CELL / 2)); A.z = k & 4 ? CELL / -4 + .3 : -CELL
-        P.lerpVectors(B, A, e); P.z += lift * (70 + s.go * 90); P.x += lift * s.spin * 8; P.y += lift * s.spin * 5
-        R.copy(R2).slerp(ONE, e); if (lift > .01) R.multiply(new THREE.Quaternion().setFromEuler(E.set(lift * s.spin * .5, lift * s.spin * .4, 0)))
-        put(bits, id, P, R, small + (CELL / 2 - small) * e, new THREE.Color().copy(tone).lerp(GREEN[days[b.day].level], smooth(clamp(e * 1.4))), 1 - smooth(clamp(e * 6 - 5)))
+        P.lerpVectors(onHead, A, e); P.z += lift * (70 + s.go * 90); P.x += lift * s.spin * 8; P.y += lift * s.spin * 5
+        R.copy(headTurn).slerp(ONE, e); if (lift > .01) R.multiply(Q.setFromEuler(E.set(lift * s.spin * .5, lift * s.spin * .4, 0)))
+        put(bits, id, P, R, headSize + (CELL / 2 - headSize) * e, K.copy(s.green).lerp(GREEN[days[b.day].level], smooth(clamp(e * 1.4))), 1 - smooth(clamp(e * 6 - 5)))
       }
     }
   }
@@ -186,5 +215,5 @@ window.drawAt = t => {
   renderer.render(scene, camera)
 }
 window.film = { seconds: T.end, width: W * SCALE, height: H * SCALE }
-console.log('contributions', total, 'small cubes', SMALL, 'cube', (size * ZOOM).toFixed(2) + 'px', 'shell', shell(size).length)
+console.log('contributions', total, 'small cubes', SMALL, 'name cube', nameSize.toFixed(2) + 'px', 'cube', (size * ZOOM).toFixed(2) + 'px', 'shell', shell(size).length)
 drawAt(+q.get('t') || 0); window.ready = true
