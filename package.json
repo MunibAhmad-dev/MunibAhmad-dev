@@ -1,0 +1,7 @@
+{
+  "name": "github-profile",
+  "private": true,
+  "type": "module",
+  "scripts": { "render": "node scene/render.mjs" },
+  "dependencies": { "playwright": "1.56.1", "three": "0.180.0" }
+}
